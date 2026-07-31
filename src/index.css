@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    background-color: #0a0b10;
+    color: #f1f5f9;
+  }
+}
+
+/* Sophisticated Dark Palette Overrides */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0a0b10 !important;
+}
+
+html.dark header {
+  background-color: rgba(15, 17, 26, 0.9) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html.dark aside {
+  background-color: #0f111a !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Cards & Containers in Dark Mode */
+html.dark .bg-white,
+html.dark .bg-slate-900,
+html.dark .bg-slate-900\/95,
+html.dark .bg-slate-900\/50 {
+  background-color: #141724 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Dark Mode Text Contrast Fixes */
+html.dark .text-slate-900,
+html.dark .text-gray-900,
+html.dark .text-slate-800,
+html.dark .text-gray-800 {
+  color: #f8fafc !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-gray-700 {
+  color: #e2e8f0 !important;
+}
+
+html.dark .text-slate-600,
+html.dark .text-gray-600 {
+  color: #cbd5e1 !important;
+}
+
+html.dark .text-slate-500,
+html.dark .text-gray-500 {
+  color: #a0aec0 !important;
+}
+
+html.dark .text-slate-400,
+html.dark .text-gray-400 {
+  color: #94a3b8 !important;
+}
+
+/* Table elements, labels, options & sub-panels in Dark Mode */
+html.dark table th {
+  color: #94a3b8 !important;
+}
+
+html.dark table td {
+  color: #e2e8f0;
+}
+
+html.dark label {
+  color: #e2e8f0 !important;
+}
+
+html.dark option {
+  background-color: #141724 !important;
+  color: #f8fafc !important;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-50\/80,
+html.dark .bg-slate-50\/50,
+html.dark .bg-slate-100 {
+  background-color: #0d0f18 !important;
+  color: #f1f5f9 !important;
+}
+
+html.dark .border-slate-800,
+html.dark .border-slate-700\/60,
+html.dark .border-slate-700,
+html.dark .border-slate-200,
+html.dark .border-slate-100 {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html.dark .divide-slate-100 > * + *,
+html.dark .divide-slate-200 > * + * {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #0a0b10 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #f8fafc !important;
+}
+
+html.dark input::placeholder,
+html.dark select::placeholder,
+html.dark textarea::placeholder {
+  color: #64748b !important;
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0b10;
+}
+::-webkit-scrollbar-thumb {
+  background: #222738;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #333a52;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Coop Bank of Oromia - Fixed Asset Management System",
+  "description": "Enterprise-grade Fixed Asset Management System (FAMS) for Coop Bank of Oromia with multi-branch management, asset lifecycle, transfer approval workflows, audit logs, and PDF/Excel reporting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
