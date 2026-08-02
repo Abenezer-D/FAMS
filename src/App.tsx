@@ -4,6 +4,7 @@ import { getAuthToken, setAuthToken, fetchApi } from './utils/api';
 import { ToastProvider, useToast } from './components/ToastContext';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
+import { SessionTimeoutModal } from './components/SessionTimeoutModal';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { BranchesPage } from './pages/BranchesPage';
@@ -22,9 +23,22 @@ function MainApp() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
+  // Inactivity Minutes (Default 15 min)
+  const [inactivityMinutes, setInactivityMinutes] = useState<number>(() => {
+    const saved = localStorage.getItem('fams_inactivity_mins');
+    return saved ? parseInt(saved, 10) : 15;
+  });
+
+  const handleInactivityChange = (mins: number) => {
+    setInactivityMinutes(mins);
+    localStorage.setItem('fams_inactivity_mins', mins.toString());
+    success(`Inactivity session timeout set to ${mins} minutes.`);
+  };
+
   // Dark mode
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    return localStorage.getItem('fams_theme') === 'dark' || true; // Default dark / slate mode
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    const stored = localStorage.getItem('fams_theme');
+    return stored ? stored === 'dark' : true; // Default dark / slate mode
   });
 
   // Cross-page state helpers
@@ -69,10 +83,19 @@ function MainApp() {
     setActiveTab('dashboard');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async (reason?: string) => {
+    try {
+      await fetchApi('/api/auth/logout', { method: 'POST' });
+    } catch (err) {
+      // Ignore network errors on logout
+    }
     setAuthToken(null);
     setUser(null);
-    success('Logged out safely');
+    if (reason) {
+      error(reason);
+    } else {
+      success('Logged out safely');
+    }
   };
 
   const handleQuickRoleSwitch = async (email: string, pass: string) => {
@@ -200,10 +223,18 @@ function MainApp() {
               user={user}
               isDarkMode={isDarkMode}
               onToggleDarkMode={() => setIsDarkMode(!isDarkMode)}
+              inactivityMinutes={inactivityMinutes}
+              onChangeInactivityMinutes={handleInactivityChange}
             />
           )}
         </main>
       </div>
+
+      {/* Auto Session Inactivity Timeout Modal */}
+      <SessionTimeoutModal
+        onLogout={handleLogout}
+        inactivityMinutes={inactivityMinutes}
+      />
 
     </div>
   );

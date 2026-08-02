@@ -1,6 +1,84 @@
-import { Branch, Category, Asset, TransferRequest, SystemNotification, AuditLog } from '../types.js';
+import { Branch, Category, Asset, TransferRequest, SystemNotification, AuditLog, UserSession } from '../types.js';
 
 class DataStore {
+  public activeSessions: UserSession[] = [];
+  public failedLoginAttempts: Map<string, { count: number; lockUntil?: number }> = new Map();
+
+  public createSession(session: UserSession): UserSession {
+    // Remove older sessions for same user if needed, or keep multi-device
+    this.activeSessions = this.activeSessions.filter(s => s.sessionId !== session.sessionId);
+    this.activeSessions.push(session);
+    return session;
+  }
+
+  public getSession(sessionId: string): UserSession | undefined {
+    return this.activeSessions.find(s => s.sessionId === sessionId);
+  }
+
+  public touchSession(sessionId: string): boolean {
+    const session = this.getSession(sessionId);
+    if (!session) return false;
+    session.lastActiveAt = new Date().toISOString();
+    return true;
+  }
+
+  public removeSession(sessionId: string): boolean {
+    const initialLen = this.activeSessions.length;
+    this.activeSessions = this.activeSessions.filter(s => s.sessionId !== sessionId);
+    return this.activeSessions.length < initialLen;
+  }
+
+  public removeUserSessions(userId: string): number {
+    const initialLen = this.activeSessions.length;
+    this.activeSessions = this.activeSessions.filter(s => s.userId !== userId);
+    return initialLen - this.activeSessions.length;
+  }
+
+  public checkLoginLockout(key: string): { locked: boolean; remainingSeconds?: number } {
+    const attempt = this.failedLoginAttempts.get(key.toLowerCase());
+    if (!attempt || !attempt.lockUntil) return { locked: false };
+
+    const now = Date.now();
+    if (now < attempt.lockUntil) {
+      return {
+        locked: true,
+        remainingSeconds: Math.ceil((attempt.lockUntil - now) / 1000)
+      };
+    }
+
+    // Lock expired, reset
+    this.failedLoginAttempts.delete(key.toLowerCase());
+    return { locked: false };
+  }
+
+  public recordFailedLogin(key: string): { attempts: number; locked: boolean; remainingSeconds?: number } {
+    const lowerKey = key.toLowerCase();
+    const current = this.failedLoginAttempts.get(lowerKey) || { count: 0 };
+    current.count += 1;
+
+    if (current.count >= 5) {
+      // Lock for 15 minutes
+      const lockDurationMs = 15 * 60 * 1000;
+      current.lockUntil = Date.now() + lockDurationMs;
+      this.failedLoginAttempts.set(lowerKey, current);
+      return {
+        attempts: current.count,
+        locked: true,
+        remainingSeconds: 15 * 60
+      };
+    }
+
+    this.failedLoginAttempts.set(lowerKey, current);
+    return {
+      attempts: current.count,
+      locked: false
+    };
+  }
+
+  public clearFailedLogin(key: string): void {
+    this.failedLoginAttempts.delete(key.toLowerCase());
+  }
+
   public branches: Branch[] = [
     {
       id: 'br-1',

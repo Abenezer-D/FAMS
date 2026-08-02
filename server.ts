@@ -10,7 +10,24 @@ const JWT_SECRET = 'fams_enterprise_secret_key_2025';
 const app = express();
 app.use(express.json());
 
-// Authentication Middleware
+// Enterprise Security Headers Middleware
+app.use((req, res, next) => {
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  next();
+});
+
+// Helper for client IP & agent
+const getClientInfo = (req: express.Request) => {
+  const ipHeader = req.headers['x-forwarded-for'] as string;
+  const ip = ipHeader ? ipHeader.split(',')[0].trim() : (req.socket.remoteAddress || '127.0.0.1');
+  const userAgent = (req.headers['user-agent'] as string) || 'Enterprise Client';
+  return { ip, userAgent };
+};
+
+// Authentication Middleware with Server-Side Active Session Validation
 const authenticateToken = (req: express.Request, res: express.Response, next: express.NextFunction) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
@@ -19,11 +36,32 @@ const authenticateToken = (req: express.Request, res: express.Response, next: ex
     return res.status(401).json({ message: 'Authentication required. Token missing.' });
   }
 
-  jwt.verify(token, JWT_SECRET, (err: any, user: any) => {
+  jwt.verify(token, JWT_SECRET, (err: any, decoded: any) => {
     if (err) {
-      return res.status(403).json({ message: 'Invalid or expired token.' });
+      return res.status(401).json({ message: 'Invalid or expired session token.', code: 'SESSION_EXPIRED' });
     }
-    (req as any).user = user;
+
+    // Check server-side session validity if sessionId exists
+    if (decoded.sessionId) {
+      const activeSession = db.getSession(decoded.sessionId);
+      if (!activeSession) {
+        return res.status(401).json({
+          message: 'Your session has been terminated or logged out. Please sign in again.',
+          code: 'SESSION_REVOKED'
+        });
+      }
+      db.touchSession(decoded.sessionId);
+      (req as any).sessionId = decoded.sessionId;
+    }
+
+    (req as any).user = {
+      id: decoded.id,
+      name: decoded.name,
+      email: decoded.email,
+      role: decoded.role,
+      branchId: decoded.branchId,
+      branchName: decoded.branchName
+    };
     next();
   });
 };
@@ -36,77 +74,206 @@ const requireAdmin = (req: express.Request, res: express.Response, next: express
   next();
 };
 
-// --- AUTHENTICATION ROUTES ---
+// --- AUTHENTICATION & SESSION ROUTES ---
 
 app.post('/api/auth/login', (req, res) => {
   const { email, password } = req.body;
+  const { ip, userAgent } = getClientInfo(req);
 
   if (!email || !password) {
     return res.status(400).json({ message: 'Email and password are required.' });
   }
 
-  // Admin account
+  // Check brute-force lockout
+  const lockout = db.checkLoginLockout(email);
+  if (lockout.locked) {
+    db.addAuditLog({
+      userId: 'system',
+      userEmail: email,
+      userRole: 'admin',
+      branchName: 'Security Engine',
+      action: 'Security Lockout Enforced',
+      module: 'Authentication',
+      description: `Blocked login attempt for ${email}: Account locked due to 5+ failed attempts (${lockout.remainingSeconds}s remaining).`,
+      ipAddress: ip
+    });
+
+    return res.status(429).json({
+      message: `Account Temporarily Locked: Too many failed login attempts. Please wait ${lockout.remainingSeconds} seconds before trying again.`,
+      remainingSeconds: lockout.remainingSeconds
+    });
+  }
+
+  let user: User | null = null;
+  let branchName = 'Central HQ Administration';
+
+  // Admin credentials check
   if (email.toLowerCase() === 'admin@fams.org' && (password === 'admin123' || password === 'admin')) {
-    const user: User = {
+    user = {
       id: 'usr-admin',
       name: 'Central Administrator',
       email: 'admin@fams.org',
       role: 'admin'
     };
-    const token = jwt.sign(user, JWT_SECRET, { expiresIn: '24h' });
+  } else {
+    const branch = db.branches.find(b => b.email.toLowerCase() === email.toLowerCase());
+    if (branch) {
+      if (branch.status === 'inactive') {
+        return res.status(403).json({ message: 'Branch account is currently deactivated. Contact System Administrator.' });
+      }
 
+      if (password === 'branch123' || password === 'password' || password === '123456') {
+        user = {
+          id: 'usr-' + branch.id,
+          name: branch.managerName + ' (' + branch.name + ')',
+          email: branch.email,
+          role: 'branch',
+          branchId: branch.id,
+          branchName: branch.name
+        };
+        branchName = branch.name;
+      }
+    }
+  }
+
+  if (!user) {
+    const failedInfo = db.recordFailedLogin(email);
     db.addAuditLog({
-      userId: user.id,
-      userEmail: user.email,
-      userRole: user.role,
-      branchName: 'Central HQ Administration',
-      action: 'User Login',
+      userId: 'system',
+      userEmail: email,
+      userRole: 'branch',
+      branchName: 'Authentication System',
+      action: 'Failed Login Attempt',
       module: 'Authentication',
-      description: 'Administrator logged into the system.'
+      description: `Failed password authentication (${failedInfo.attempts}/5) for ${email} from IP ${ip}.`,
+      ipAddress: ip
     });
 
-    return res.json({ token, user });
-  }
-
-  // Branch accounts
-  const branch = db.branches.find(b => b.email.toLowerCase() === email.toLowerCase());
-  if (branch) {
-    if (branch.status === 'inactive') {
-      return res.status(403).json({ message: 'Branch account is currently deactivated. Contact System Administrator.' });
-    }
-
-    // Allow default password or branch specific
-    if (password === 'branch123' || password === 'password' || password === '123456') {
-      const user: User = {
-        id: 'usr-' + branch.id,
-        name: branch.managerName + ' (' + branch.name + ')',
-        email: branch.email,
-        role: 'branch',
-        branchId: branch.id,
-        branchName: branch.name
-      };
-      const token = jwt.sign(user, JWT_SECRET, { expiresIn: '24h' });
-
-      db.addAuditLog({
-        userId: user.id,
-        userEmail: user.email,
-        userRole: user.role,
-        branchName: branch.name,
-        action: 'User Login',
-        module: 'Authentication',
-        description: `Branch manager ${branch.managerName} logged into ${branch.name}.`
+    if (failedInfo.locked) {
+      return res.status(429).json({
+        message: 'Security Alert: Account locked for 15 minutes due to 5 consecutive invalid login attempts.'
       });
-
-      return res.json({ token, user });
     }
+
+    return res.status(401).json({
+      message: `Invalid email or password. Attempt ${failedInfo.attempts}/5 before account lock.`
+    });
   }
 
-  return res.status(401).json({ message: 'Invalid credentials. Please check email and password.' });
+  // Clear failed login history on success
+  db.clearFailedLogin(email);
+
+  // Generate Unique Active Session
+  const sessionId = 'sess-' + Date.now() + '-' + Math.random().toString(36).substring(2, 8);
+  const createdAt = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  const sessionObj = db.createSession({
+    sessionId,
+    userId: user.id,
+    userName: user.name,
+    userEmail: user.email,
+    userRole: user.role,
+    branchName: user.branchName || branchName,
+    ipAddress: ip,
+    userAgent,
+    createdAt,
+    lastActiveAt: createdAt,
+    expiresAt
+  });
+
+  const token = jwt.sign(
+    {
+      ...user,
+      sessionId
+    },
+    JWT_SECRET,
+    { expiresIn: '24h' }
+  );
+
+  db.addAuditLog({
+    userId: user.id,
+    userEmail: user.email,
+    userRole: user.role,
+    branchName: sessionObj.branchName || 'Central HQ',
+    action: 'User Login & Session Created',
+    module: 'Authentication',
+    description: `Authenticated active session (${sessionId}) started for ${user.email}.`,
+    ipAddress: ip
+  });
+
+  return res.json({ token, user, session: sessionObj });
+});
+
+app.post('/api/auth/logout', authenticateToken, (req, res) => {
+  const user = (req as any).user as User;
+  const sessionId = (req as any).sessionId as string;
+  const { ip } = getClientInfo(req);
+
+  if (sessionId) {
+    db.removeSession(sessionId);
+  }
+
+  db.addAuditLog({
+    userId: user.id,
+    userEmail: user.email,
+    userRole: user.role,
+    branchName: user.branchName || 'Central HQ',
+    action: 'User Logged Out',
+    module: 'Authentication',
+    description: `User ${user.email} safely logged out. Active session ${sessionId || 'token'} revoked.`,
+    ipAddress: ip
+  });
+
+  res.json({ message: 'Session safely terminated.' });
 });
 
 app.get('/api/auth/me', authenticateToken, (req, res) => {
   const user = (req as any).user as User;
-  res.json({ user });
+  const sessionId = (req as any).sessionId as string;
+  const session = sessionId ? db.getSession(sessionId) : null;
+
+  res.json({ user, session });
+});
+
+app.get('/api/auth/session', authenticateToken, (req, res) => {
+  const user = (req as any).user as User;
+  const sessionId = (req as any).sessionId as string;
+  const session = sessionId ? db.getSession(sessionId) : null;
+
+  res.json({
+    user,
+    session: session || {
+      sessionId: sessionId || 'default-session',
+      createdAt: new Date().toISOString(),
+      lastActiveAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString()
+    }
+  });
+});
+
+app.get('/api/auth/sessions', authenticateToken, requireAdmin, (req, res) => {
+  res.json(db.activeSessions);
+});
+
+app.delete('/api/auth/sessions/:sessionId', authenticateToken, requireAdmin, (req, res) => {
+  const { sessionId } = req.params;
+  const removed = db.removeSession(sessionId);
+  if (!removed) {
+    return res.status(404).json({ message: 'Active session not found or already expired.' });
+  }
+
+  db.addAuditLog({
+    userId: ((req as any).user as User).id,
+    userEmail: ((req as any).user as User).email,
+    userRole: 'admin',
+    branchName: 'Central HQ',
+    action: 'Session Terminated by Admin',
+    module: 'Authentication',
+    description: `Administrator forcibly terminated active session '${sessionId}'.`
+  });
+
+  res.json({ message: `Session ${sessionId} terminated successfully.` });
 });
 
 app.post('/api/auth/change-password', authenticateToken, (req, res) => {

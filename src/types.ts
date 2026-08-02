@@ -99,6 +99,20 @@ export interface SystemNotification {
   link?: string;
 }
 
+export interface UserSession {
+  sessionId: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userRole: UserRole;
+  branchName?: string;
+  ipAddress: string;
+  userAgent: string;
+  createdAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+}
+
 export interface AuditLog {
   id: string;
   userId: string;
