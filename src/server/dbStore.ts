@@ -1,13 +1,14 @@
 import { Branch, Category, Asset, TransferRequest, SystemNotification, AuditLog, UserSession } from '../types.js';
+import { saveDocToFirestore, deleteDocFromFirestore } from './firestoreStore.js';
 
 class DataStore {
   public activeSessions: UserSession[] = [];
   public failedLoginAttempts: Map<string, { count: number; lockUntil?: number }> = new Map();
 
   public createSession(session: UserSession): UserSession {
-    // Remove older sessions for same user if needed, or keep multi-device
     this.activeSessions = this.activeSessions.filter(s => s.sessionId !== session.sessionId);
     this.activeSessions.push(session);
+    saveDocToFirestore('userSessions', session.sessionId, session);
     return session;
   }
 
@@ -19,19 +20,24 @@ class DataStore {
     const session = this.getSession(sessionId);
     if (!session) return false;
     session.lastActiveAt = new Date().toISOString();
+    saveDocToFirestore('userSessions', session.sessionId, session);
     return true;
   }
 
   public removeSession(sessionId: string): boolean {
     const initialLen = this.activeSessions.length;
     this.activeSessions = this.activeSessions.filter(s => s.sessionId !== sessionId);
+    deleteDocFromFirestore('userSessions', sessionId);
     return this.activeSessions.length < initialLen;
   }
 
   public removeUserSessions(userId: string): number {
-    const initialLen = this.activeSessions.length;
+    const removedSessions = this.activeSessions.filter(s => s.userId === userId);
     this.activeSessions = this.activeSessions.filter(s => s.userId !== userId);
-    return initialLen - this.activeSessions.length;
+    for (const s of removedSessions) {
+      deleteDocFromFirestore('userSessions', s.sessionId);
+    }
+    return removedSessions.length;
   }
 
   public checkLoginLockout(key: string): { locked: boolean; remainingSeconds?: number } {
@@ -427,6 +433,7 @@ class DataStore {
       timestamp: new Date().toISOString()
     };
     this.auditLogs.unshift(newLog);
+    saveDocToFirestore('auditLogs', newLog.id, newLog);
     return newLog;
   }
 
@@ -438,6 +445,7 @@ class DataStore {
       createdAt: new Date().toISOString()
     };
     this.notifications.unshift(newNotif);
+    saveDocToFirestore('notifications', newNotif.id, newNotif);
     return newNotif;
   }
 }

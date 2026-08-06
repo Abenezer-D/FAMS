@@ -3,6 +3,7 @@ import path from 'path';
 import jwt from 'jsonwebtoken';
 import { createServer as createViteServer } from 'vite';
 import { db } from './src/server/dbStore.js';
+import { saveDocToFirestore, deleteDocFromFirestore } from './src/server/firestoreStore.js';
 import { User, UserRole, Asset, FilterParams } from './src/types.js';
 
 const JWT_SECRET = 'fams_enterprise_secret_key_2025';
@@ -1381,6 +1382,14 @@ app.get('/api/dashboard/stats', authenticateToken, (req, res) => {
 // START SERVER & VITE MIDDLEWARE
 async function startServer() {
   const PORT = 3000;
+
+  // Initialize Firestore database sync
+  try {
+    const { syncFirestoreWithMemory } = await import('./src/server/firestoreStore.js');
+    await syncFirestoreWithMemory();
+  } catch (err) {
+    console.error('Failed to initialize Firestore on boot:', err);
+  }
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
